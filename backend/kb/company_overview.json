@@ -1,0 +1,36 @@
+{
+  "company": "Anmolix",
+  "version": "1.0",
+  "documents": [
+    {
+      "id": "anmolix-overview",
+      "title": "Anmolix Platform Overview",
+      "visibility": "shared",
+      "content": "Anmolix builds an in-house AI meeting assistant that joins our custom meeting interface, listens to live speakers, answers questions strictly from approved company knowledge base documents, and generates structured post-meeting notes."
+    },
+    {
+      "id": "anmolix-architecture",
+      "title": "Anmolix Voice & Cloud Architecture",
+      "visibility": "shared",
+      "content": "Anmolix runs on AWS Mumbai (ap-south-1) using Amazon Bedrock with Meta Llama 3 70B Instruct for grounded Q&A and meeting notes, Amazon Polly neural voice Kajal for bilingual Indian English and Hindi speech synthesis, and self-hosted CPU faster-whisper INT8 with Silero VAD for speech recognition."
+    },
+    {
+      "id": "anmolix-security-policy",
+      "title": "Anmolix Meeting Guardrails & Commitments Policy",
+      "visibility": "shared",
+      "content": "The Anmolix AI meeting assistant must never make binding commitments on delivery dates, pricing, budgets, contracts, or commercial approvals. When asked for unavailable information or commitments, it explicitly states that it does not have that information or cannot commit on behalf of the owner."
+    },
+    {
+      "id": "anmolix-q1-roadmap",
+      "title": "Anmolix Internal Milestones",
+      "visibility": "shared",
+      "content": "Our current engineering milestone is completing the end-to-end local audio loop proof of concept with sub-150ms barge-in interruption, followed by multi-participant rooms with Host and Guest permissions and post-call structured meeting summaries."
+    },
+    {
+      "id": "anmolix-team-diksha",
+      "title": "Team & Ownership",
+      "visibility": "shared",
+      "content": "Diksha is the Founding Engineer at Anmolix leading the architecture and implementation of the in-house AI meeting assistant."
+    }
+  ]
+}
