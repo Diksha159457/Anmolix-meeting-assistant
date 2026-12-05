@@ -546,7 +546,7 @@ wss.on("connection", (clientWs, req) => {
   });
 });
 
-server.listen(config.port, () => {
+server.listen(config.port, "0.0.0.0", () => {
   console.log(
     `[backend] Listening on http://127.0.0.1:${config.port} | kb=${retriever.sourceName} (${retriever.kbVersion}) | model=${config.bedrockModelId} | region=${config.awsRegion}`
   );

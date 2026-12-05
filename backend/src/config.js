@@ -32,7 +32,7 @@ export function loadConfig() {
     process.env.AWS_BEARER_TOKEN_BEDROCK || process.env.BEDROCK_API_KEY || "";
 
   return {
-    port: Number(process.env.BACKEND_PORT || 8080),
+    port: Number(process.env.PORT || process.env.BACKEND_PORT || 8080),
     sttWorkerWsUrl: process.env.STT_WORKER_WS_URL || "ws://127.0.0.1:8001/ws/stt",
     awsRegion,
     bedrockModelId,
