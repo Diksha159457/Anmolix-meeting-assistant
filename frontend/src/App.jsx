@@ -12,13 +12,14 @@ function getInitialRoomId() {
 }
 
 function buildWsUrl({ meetingId, speaker, role }) {
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const backendBase = (import.meta.env.VITE_BACKEND_URL || "").replace(/\/$/, "");
+  const wsBase = backendBase ? backendBase.replace(/^http/, "ws") : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}`;
   const params = new URLSearchParams({
     meetingId: meetingId.trim(),
     speaker: speaker.trim(),
     role,
   });
-  return `${proto}//${window.location.host}/ws/meeting?${params.toString()}`;
+  return `${wsBase}/ws/meeting?${params.toString()}`;
 }
 
 export default function App() {
@@ -372,7 +373,8 @@ export default function App() {
         .filter((item) => item.kind === "assistant")
         .map((item) => ({ speaker: "Participant", question: "", answer: item.text }));
 
-      const resp = await fetch(`/api/meetings/${encodeURIComponent(meetingId)}/notes`, {
+      const apiBase = (import.meta.env.VITE_BACKEND_URL || "").replace(/\/$/, "");
+      const resp = await fetch(`${apiBase}/api/meetings/${encodeURIComponent(meetingId)}/notes`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
