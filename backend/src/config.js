@@ -22,6 +22,30 @@ function normalizeEnvAliases() {
 
 normalizeEnvAliases();
 
+function normalizeSttWorkerWsUrl(rawValue, fallback = "ws://127.0.0.1:8001/ws/stt") {
+  const withoutFragment = String(rawValue || "").split("#")[0].trim();
+  if (!withoutFragment) return fallback;
+
+  let withScheme = withoutFragment;
+  if (/^https?:\/\//i.test(withScheme)) {
+    withScheme = withScheme.replace(/^http/i, "ws");
+  } else if (!/^wss?:\/\//i.test(withScheme)) {
+    const isLocal = /^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(withScheme);
+    withScheme = `${isLocal ? "ws" : "wss"}://${withScheme}`;
+  }
+
+  try {
+    const parsed = new URL(withScheme);
+    parsed.hash = "";
+    if (!parsed.pathname || parsed.pathname === "/") {
+      parsed.pathname = "/ws/stt";
+    }
+    return parsed.toString();
+  } catch {
+    return withScheme;
+  }
+}
+
 export function loadConfig() {
   const awsRegion = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || "ap-south-1";
   const bedrockModelId =
@@ -33,7 +57,7 @@ export function loadConfig() {
 
   return {
     port: Number(process.env.PORT || process.env.BACKEND_PORT || 8080),
-    sttWorkerWsUrl: process.env.STT_WORKER_WS_URL || "ws://127.0.0.1:8001/ws/stt",
+    sttWorkerWsUrl: normalizeSttWorkerWsUrl(process.env.STT_WORKER_WS_URL),
     awsRegion,
     bedrockModelId,
     bedrockBearerToken,

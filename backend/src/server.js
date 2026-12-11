@@ -287,7 +287,18 @@ wss.on("connection", (clientWs, req) => {
   };
 
   const connectParticipantStt = () => {
-    const sttWs = new WebSocket(config.sttWorkerWsUrl);
+    let sttWs;
+    try {
+      sttWs = new WebSocket(config.sttWorkerWsUrl);
+    } catch (err) {
+      participant.sttConnected = false;
+      console.error("[stt-bridge] Invalid STT worker URL:", config.sttWorkerWsUrl, err.message);
+      sendJson(clientWs, {
+        type: "error",
+        message: `Invalid STT_WORKER_WS_URL (${config.sttWorkerWsUrl}): ${err.message}. Voice transcription is unavailable; text chat still works.`,
+      });
+      return;
+    }
     participant.sttWs = sttWs;
 
     sttWs.on("open", () => {
