@@ -45,8 +45,10 @@ export default function MeetingRoomView({
   feed,
   latestLatency,
   latestBargeIn,
+  audioBlocked,
   errorBanner,
   notesLoading,
+  onEnableAudio,
   onToggleMute,
   onLanguageChange,
   onToggleWakeWord,
@@ -136,6 +138,14 @@ export default function MeetingRoomView({
       </header>
 
       {errorBanner && <div className="room-alert">{errorBanner}</div>}
+      {audioBlocked && (
+        <div className="room-alert" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+          <span>Browser paused AI audio playback (autoplay policy).</span>
+          <button type="button" className="btn-subtle btn-xs" onClick={onEnableAudio}>
+            Enable AI Voice
+          </button>
+        </div>
+      )}
 
       <div className="room-workspace">
         <main className="stage-area">

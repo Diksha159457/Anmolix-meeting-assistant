@@ -52,6 +52,7 @@ export default function App() {
   const [roomState, setRoomState] = useState(null);
   const [muted, setMuted] = useState(false);
   const [assistantState, setAssistantState] = useState("listening");
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const [errorBanner, setErrorBanner] = useState("");
 
   const [feed, setFeed] = useState([]);
@@ -91,6 +92,12 @@ export default function App() {
         } else {
           setAssistantState((prev) => (prev === "speaking" ? "listening" : prev));
         }
+      },
+      onBlockedChange: (blocked) => {
+        setAudioBlocked(blocked);
+      },
+      onError: (message) => {
+        setErrorBanner(message);
       },
     });
     return () => {
@@ -162,7 +169,7 @@ export default function App() {
     setLatestBargeIn(null);
     setMuted(false);
     setJoining(true);
-    playerRef.current?.ensureContext();
+    void playerRef.current?.unlock();
 
     if (wsRef.current) {
       wsRef.current.close();
@@ -213,6 +220,7 @@ export default function App() {
       ws.send(JSON.stringify({ type: "config", language }));
       try {
         await startMic();
+        await playerRef.current?.unlock();
       } catch (err) {
         setErrorBanner(`Microphone unavailable: ${err.message}`);
       }
@@ -390,6 +398,7 @@ export default function App() {
   };
 
   const handleToggleMute = () => {
+    void playerRef.current?.unlock();
     const next = !muted;
     setMuted(next);
     if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -425,7 +434,7 @@ export default function App() {
 
   const handleSendText = (text) => {
     if (!text || wsRef.current?.readyState !== WebSocket.OPEN) return;
-    playerRef.current?.ensureContext();
+    void playerRef.current?.unlock();
     wsRef.current.send(
       JSON.stringify({
         type: "text_question",
@@ -498,6 +507,10 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
+  const handleEnableAudio = () => {
+    void playerRef.current?.unlock();
+  };
+
   if (showNotesView && meetingNotes) {
     return (
       <NotesModal
@@ -547,8 +560,10 @@ export default function App() {
       feed={feed}
       latestLatency={latestLatency}
       latestBargeIn={latestBargeIn}
+      audioBlocked={audioBlocked}
       errorBanner={errorBanner}
       notesLoading={notesLoading}
+      onEnableAudio={handleEnableAudio}
       onToggleMute={handleToggleMute}
       onLanguageChange={handleLanguageChange}
       onToggleWakeWord={handleToggleWakeWord}
