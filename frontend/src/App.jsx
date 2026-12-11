@@ -11,9 +11,27 @@ function getInitialRoomId() {
   return fromUrl && fromUrl.trim() ? fromUrl.trim() : "anmolix-sync-101";
 }
 
+function getBackendHttpBase() {
+  const raw = (import.meta.env.VITE_BACKEND_URL || "").trim().replace(/\/+$/, "");
+  if (!raw) return "";
+  if (/^wss?:\/\//i.test(raw)) {
+    return raw.replace(/^ws/i, "http");
+  }
+  if (/^https?:\/\//i.test(raw)) {
+    return raw;
+  }
+  return `https://${raw}`;
+}
+
 function buildWsUrl({ meetingId, speaker, role }) {
-  const backendBase = (import.meta.env.VITE_BACKEND_URL || "").replace(/\/$/, "");
-  const wsBase = backendBase ? backendBase.replace(/^http/, "ws") : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}`;
+  const backendBase = getBackendHttpBase();
+  let wsBase;
+  if (backendBase) {
+    wsBase = backendBase.replace(/^http/i, "ws");
+  } else {
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    wsBase = `${protocol}//${window.location.host}`;
+  }
   const params = new URLSearchParams({
     meetingId: meetingId.trim(),
     speaker: speaker.trim(),
@@ -29,6 +47,7 @@ export default function App() {
   const [language, setLanguage] = useState("auto");
 
   const [inRoom, setInRoom] = useState(false);
+  const [joining, setJoining] = useState(false);
   const [participantId, setParticipantId] = useState("");
   const [roomState, setRoomState] = useState(null);
   const [muted, setMuted] = useState(false);
@@ -132,6 +151,8 @@ export default function App() {
   };
 
   const handleJoin = async () => {
+    if (joining) return;
+
     setErrorBanner("");
     setMeetingNotes(null);
     setNotesMarkdown("");
@@ -140,13 +161,54 @@ export default function App() {
     setLatestLatency(null);
     setLatestBargeIn(null);
     setMuted(false);
+    setJoining(true);
     playerRef.current?.ensureContext();
 
-    const ws = new WebSocket(buildWsUrl({ meetingId, speaker, role }));
+    if (wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+
+    const backendBase = getBackendHttpBase();
+    const wsUrl = buildWsUrl({ meetingId, speaker, role });
+    const isLocalHost =
+      window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+
+    const describeJoinFailure = (reason) => {
+      if (!backendBase && !isLocalHost) {
+        return "Backend URL is not configured (VITE_BACKEND_URL was empty during build). Set VITE_BACKEND_URL to your Render backend URL in Netlify environment variables and redeploy.";
+      }
+      return `Unable to join meeting at ${wsUrl} (${reason}). Check that your Render backend is awake and reachable.`;
+    };
+
+    let ws;
+    try {
+      ws = new WebSocket(wsUrl);
+    } catch (err) {
+      setJoining(false);
+      setErrorBanner(describeJoinFailure(err.message || "invalid WebSocket URL"));
+      return;
+    }
+
     ws.binaryType = "arraybuffer";
     wsRef.current = ws;
 
+    let opened = false;
+    let settled = false;
+    const connectTimeout = setTimeout(() => {
+      if (!opened) {
+        settled = true;
+        setJoining(false);
+        setErrorBanner(describeJoinFailure("connection timed out"));
+        ws.close();
+      }
+    }, 30000);
+
     ws.onopen = async () => {
+      opened = true;
+      settled = true;
+      clearTimeout(connectTimeout);
+      setJoining(false);
       setInRoom(true);
       ws.send(JSON.stringify({ type: "config", language }));
       try {
@@ -297,9 +359,25 @@ export default function App() {
       }
     };
 
-    ws.onclose = () => {
+    ws.onerror = () => {
+      if (!opened && !settled) {
+        settled = true;
+        clearTimeout(connectTimeout);
+        setJoining(false);
+        setErrorBanner(describeJoinFailure("WebSocket connection failed"));
+      }
+    };
+
+    ws.onclose = (event) => {
+      clearTimeout(connectTimeout);
+      setJoining(false);
       stopMic();
       setInRoom(false);
+      if (!opened && !settled) {
+        settled = true;
+        const detail = event.reason || (event.code ? `code ${event.code}` : "connection closed");
+        setErrorBanner(describeJoinFailure(detail));
+      }
     };
   };
 
@@ -373,7 +451,7 @@ export default function App() {
         .filter((item) => item.kind === "assistant")
         .map((item) => ({ speaker: "Participant", question: "", answer: item.text }));
 
-      const apiBase = (import.meta.env.VITE_BACKEND_URL || "").replace(/\/$/, "");
+      const apiBase = getBackendHttpBase();
       const resp = await fetch(`${apiBase}/api/meetings/${encodeURIComponent(meetingId)}/notes`, {
         method: "POST",
         headers: {
@@ -451,6 +529,7 @@ export default function App() {
         language={language}
         setLanguage={setLanguage}
         onJoin={handleJoin}
+        joining={joining}
         errorBanner={errorBanner}
       />
     );

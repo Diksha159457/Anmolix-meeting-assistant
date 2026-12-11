@@ -17,6 +17,7 @@ export default function LobbyView({
   language,
   setLanguage,
   onJoin,
+  joining = false,
   errorBanner,
 }) {
   const [testingMic, setTestingMic] = useState(false);
@@ -199,9 +200,9 @@ export default function LobbyView({
           <button
             type="submit"
             className="btn-join"
-            disabled={!speaker.trim() || !meetingId.trim()}
+            disabled={joining || !speaker.trim() || !meetingId.trim()}
           >
-            Join Meeting Room
+            {joining ? "Joining Meeting Room..." : "Join Meeting Room"}
           </button>
         </form>
       </div>

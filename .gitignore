@@ -19,3 +19,6 @@ venv/
 node_modules/
 dist/
 __pycache__/
+
+# Local Netlify folder
+.netlify
