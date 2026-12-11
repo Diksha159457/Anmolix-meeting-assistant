@@ -5,13 +5,104 @@ from __future__ import annotations
 import logging
 from collections import deque
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
+import onnxruntime as ort
 
 logger = logging.getLogger(__name__)
 
 SAMPLE_RATE = 16000
 WINDOW_SAMPLES = 512  # Silero VAD requires 512 samples (32 ms) at 16 kHz
+SILERO_ONNX_PATH = Path(__file__).resolve().parent / "silero_vad.onnx"
+
+_SHARED_ORT_SESSION: ort.InferenceSession | None = None
+
+
+def _get_ort_session() -> ort.InferenceSession:
+    """Lazily create a single shared ONNX Runtime CPU session for Silero VAD."""
+    global _SHARED_ORT_SESSION
+    if _SHARED_ORT_SESSION is None:
+        opts = ort.SessionOptions()
+        opts.inter_op_num_threads = 1
+        opts.intra_op_num_threads = 1
+        _SHARED_ORT_SESSION = ort.InferenceSession(
+            str(SILERO_ONNX_PATH),
+            providers=["CPUExecutionProvider"],
+            sess_options=opts,
+        )
+    return _SHARED_ORT_SESSION
+
+
+class _SileroOnnxIterator:
+    """Pure NumPy + ONNX Runtime Silero VAD iterator (no PyTorch dependency)."""
+
+    def __init__(
+        self,
+        session: ort.InferenceSession,
+        threshold: float = 0.5,
+        sampling_rate: int = SAMPLE_RATE,
+        min_silence_duration_ms: int = 100,
+        speech_pad_ms: int = 30,
+    ) -> None:
+        self._session = session
+        self.threshold = threshold
+        self.neg_threshold = max(threshold - 0.15, 0.01)
+        self.sampling_rate = sampling_rate
+        self.min_silence_samples = sampling_rate * min_silence_duration_ms / 1000
+        self.speech_pad_samples = sampling_rate * speech_pad_ms / 1000
+        self._context_size = 64 if sampling_rate == 16000 else 32
+        self._sr_arr = np.array(sampling_rate, dtype=np.int64)
+        self.reset_states()
+
+    def reset_states(self) -> None:
+        self._state = np.zeros((2, 1, 128), dtype=np.float32)
+        self._context = np.zeros((1, self._context_size), dtype=np.float32)
+        self.triggered = False
+        self.temp_end = 0
+        self.current_sample = 0
+        self.last_speech_end = 0
+
+    def __call__(self, frame: np.ndarray, return_seconds: bool = False) -> dict[str, int | float] | None:
+        del return_seconds  # Caller passes return_seconds=False
+        x = np.asarray(frame, dtype=np.float32).reshape(1, -1)
+        window_size_samples = x.shape[1]
+        self.current_sample += window_size_samples
+
+        model_input = np.concatenate([self._context, x], axis=1)
+        ort_inputs = {
+            "input": model_input,
+            "state": self._state,
+            "sr": self._sr_arr,
+        }
+        out, next_state = self._session.run(None, ort_inputs)
+        self._state = next_state
+        self._context = model_input[:, -self._context_size :]
+        speech_prob = float(np.asarray(out).reshape(-1)[0])
+
+        if (speech_prob >= self.threshold) and self.temp_end:
+            self.temp_end = 0
+
+        if (speech_prob >= self.threshold) and not self.triggered:
+            self.triggered = True
+            speech_start = max(
+                self.last_speech_end,
+                self.current_sample - self.speech_pad_samples - window_size_samples,
+            )
+            return {"start": int(speech_start)}
+
+        if (speech_prob < self.neg_threshold) and self.triggered:
+            if not self.temp_end:
+                self.temp_end = self.current_sample
+            if self.current_sample - self.temp_end < self.min_silence_samples:
+                return None
+            speech_end = self.temp_end + self.speech_pad_samples - window_size_samples
+            self.temp_end = 0
+            self.triggered = False
+            self.last_speech_end = speech_end
+            return {"end": int(speech_end)}
+
+        return None
 
 
 @dataclass(frozen=True)
@@ -73,17 +164,16 @@ class SileroVadSegmenter:
 
     def warmup(self) -> None:
         """Load the Silero VAD ONNX model and iterator eagerly."""
-        if self._model is None:
-            from silero_vad import VADIterator, load_silero_vad
-
+        if self._iterator is None:
             logger.info(
-                "Loading Silero VAD (onnx=True, threshold=%.2f, min_silence_ms=%d)",
+                "Loading Silero VAD (onnx=True, torch=False, threshold=%.2f, min_silence_ms=%d)",
                 self._threshold,
                 self._min_silence_ms,
             )
-            self._model = load_silero_vad(onnx=True)
-            self._iterator = VADIterator(
-                self._model,
+            session = _get_ort_session()
+            self._model = session
+            self._iterator = _SileroOnnxIterator(
+                session,
                 threshold=self._threshold,
                 sampling_rate=SAMPLE_RATE,
                 min_silence_duration_ms=self._min_silence_ms,

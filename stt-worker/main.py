@@ -55,6 +55,8 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Anmolix STT & VAD Worker", version="0.1.0", lifespan=lifespan)
 
 
+@app.get("/")
+@app.head("/")
 @app.get("/health")
 def health() -> dict[str, str]:
     return {

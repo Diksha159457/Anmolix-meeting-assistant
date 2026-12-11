@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import logging
 import os
+
+# Avoid hf-xet high-memory Rust download buffers on 512 MB containers (e.g., Render free tier)
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -195,7 +198,8 @@ def build_stt_provider() -> SttProvider:
         return TranscribeStreamingProvider(region_name=region)
 
     model_size = os.getenv("WHISPER_MODEL_SIZE", "base").strip() or "base"
-    cpu_threads = int(os.getenv("WHISPER_CPU_THREADS", "4"))
+    default_threads = "1" if os.getenv("RENDER") else "4"
+    cpu_threads = int(os.getenv("WHISPER_CPU_THREADS", default_threads))
     beam_size = int(os.getenv("WHISPER_BEAM_SIZE", "1"))
     initial_prompt = os.getenv("WHISPER_INITIAL_PROMPT", DEFAULT_HINGLISH_PROMPT)
     return FasterWhisperSttProvider(
