@@ -25,16 +25,31 @@ logging.basicConfig(
 logger = logging.getLogger("stt-worker")
 
 _stt_provider: SttProvider = build_stt_provider()
+_warmup_task: asyncio.Task[None] | None = None
+_warmup_ready = False
+
+
+async def _warmup_models() -> None:
+    """Warm up Silero VAD and Whisper models in the background after port binding."""
+    global _warmup_ready
+    try:
+        vad = SileroVadSegmenter()
+        await asyncio.to_thread(vad.warmup)
+        await asyncio.to_thread(_stt_provider.warmup)
+        _warmup_ready = True
+        logger.info("STT worker ready (provider=%s)", _stt_provider.name)
+    except Exception:
+        logger.exception("Background STT warmup failed")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Warm up VAD and Whisper models on startup so first utterance is fast."""
-    vad = SileroVadSegmenter()
-    await asyncio.to_thread(vad.warmup)
-    await asyncio.to_thread(_stt_provider.warmup)
-    logger.info("STT worker ready (provider=%s)", _stt_provider.name)
+    """Yield immediately so Render sees $PORT open, while models warm in background."""
+    global _warmup_task
+    _warmup_task = asyncio.create_task(_warmup_models())
     yield
+    if _warmup_task and not _warmup_task.done():
+        _warmup_task.cancel()
 
 
 app = FastAPI(title="Anmolix STT & VAD Worker", version="0.1.0", lifespan=lifespan)
@@ -44,6 +59,7 @@ app = FastAPI(title="Anmolix STT & VAD Worker", version="0.1.0", lifespan=lifesp
 def health() -> dict[str, str]:
     return {
         "status": "ok",
+        "ready": str(_warmup_ready).lower(),
         "provider": _stt_provider.name,
         "sample_rate": str(SAMPLE_RATE),
     }
@@ -52,6 +68,8 @@ def health() -> dict[str, str]:
 @app.websocket("/ws/stt")
 async def stt_websocket(websocket: WebSocket) -> None:
     await websocket.accept()
+    if _warmup_task and not _warmup_task.done():
+        await _warmup_task
     threshold = float(os.getenv("VAD_THRESHOLD", "0.5"))
     min_silence_ms = int(os.getenv("VAD_MIN_SILENCE_MS", "450"))
     segmenter = SileroVadSegmenter(

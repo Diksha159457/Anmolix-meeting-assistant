@@ -228,6 +228,24 @@ wss.on("connection", (clientWs, req) => {
     roomManager.broadcastJson(room, roomManager.snapshotRoomState(room));
   };
 
+  sendJson(clientWs, {
+    type: "session_ready",
+    participantId: participant.id,
+    meetingId: room.meetingId,
+    ownerName: room.ownerName,
+    aiName: `${room.ownerName} AI`,
+    role: participant.role,
+    roleLabel: participant.roleLabel,
+    kbSource: retriever.sourceName,
+    kbVersion: retriever.kbVersion,
+    requireWakeWord: room.requireWakeWord,
+    aiMuted: room.aiMuted,
+    sttConnected: false,
+    existingUtterances: session.utterances.slice(-40),
+    existingQaTurns: session.qaTurns.slice(-20),
+  });
+  broadcastRoomState();
+
   const runRoomTurn = async (sourceParticipant, { text, language, t0, t1, sttMs }) => {
     roomManager.abortActiveTurn(room, "new_turn");
     const controller = new AbortController();
@@ -278,22 +296,9 @@ wss.on("connection", (clientWs, req) => {
         sttWs.send(JSON.stringify({ type: "echo_guard", active: true }));
       }
       sendJson(clientWs, {
-        type: "session_ready",
-        participantId: participant.id,
-        meetingId: room.meetingId,
-        ownerName: room.ownerName,
-        aiName: `${room.ownerName} AI`,
-        role: participant.role,
-        roleLabel: participant.roleLabel,
-        kbSource: retriever.sourceName,
-        kbVersion: retriever.kbVersion,
-        requireWakeWord: room.requireWakeWord,
-        aiMuted: room.aiMuted,
+        type: "stt_status",
         sttConnected: true,
-        existingUtterances: session.utterances.slice(-40),
-        existingQaTurns: session.qaTurns.slice(-20),
       });
-      broadcastRoomState();
     });
 
     sttWs.on("message", (rawData) => {
@@ -387,7 +392,7 @@ wss.on("connection", (clientWs, req) => {
       console.error("[stt-bridge] WebSocket error:", err.message);
       sendJson(clientWs, {
         type: "error",
-        message: `STT worker unreachable at ${config.sttWorkerWsUrl} (${err.message})`,
+        message: `STT worker unreachable at ${config.sttWorkerWsUrl} (${err.message}). Voice transcription is unavailable; text chat still works.`,
       });
     });
 
